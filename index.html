@@ -21,6 +21,7 @@ button.p{background:#1b1b1b;color:#fff}input{width:100%;min-width:0}.row{display
 <section id="conteo" hidden>
 <div class="m" id="cab"></div><div class="m" id="avance"></div>
 <div id="cam" hidden><video playsinline muted></video><div id="franja"></div></div>
+<div id="ctrl" hidden></div>
 <div class="row"><button id="btncam">Encender cámara</button></div>
 <form class="row" id="f" autocomplete="off"><input id="code" placeholder="Código (manual o lector USB)" aria-label="Código" style="flex:3"><button>Buscar</button></form>
 <div class="card" id="panel" hidden></div>
@@ -94,22 +95,25 @@ function progreso(){const n=[...L.prod.keys()].filter(k=>S.cnt[k]).length,t=L.pr
 function cerrar(){pend=false;$('panel').hidden=true;$('panel').replaceChildren();progreso()}
 function abrir(...a){pend=true;const p=$('panel');p.replaceChildren(...a);p.hidden=false;p.scrollIntoView({block:'nearest'})}
 /* op: {id,sku,nom,est,tipo,code,ingreso} */
-function ficha(op,enfocar){const prev=S.cnt[op.id];
-  const q=el('input',null,'qty');q.type='text';q.inputMode='numeric';q.value='1';q.setAttribute('aria-label','Cantidad');
+function ficha(op,enfocar,editando){const prev=S.cnt[op.id];
+  const q=el('input',null,'qty');q.type='text';q.inputMode='numeric';q.value=editando&&prev?String(prev.q):'1';q.setAttribute('aria-label','Cantidad');
   const num=()=>/^\d{1,5}$/.test(q.value.trim())?+q.value:null;
   const paso=d=>q.value=Math.max(0,(num()??0)+d);
   const nota=el('input');nota.placeholder='Nota (opcional)';nota.value=prev?.nota||'';
-  const ok=sumar=>{const n=num();if(n==null){if(q.value.trim().length>5){q.value='1';msg('Confirma este producto antes de leer otro.')}else msg('Escribe una cantidad válida.');q.select();return}
-    S.cnt[op.id]={sku:op.sku,nom:op.nom,tipo:op.tipo,code:op.code||prev?.code||'',ingreso:op.ingreso,q:sumar&&prev?prev.q+n:n,t:ahora(),nota:op.tipo==='Desconocido'?nota.value.trim():''};
+  const ok=sumar=>{const n=num();if(n==null){if(q.value.trim().length>5){q.value=editando&&prev?String(prev.q):'1';msg('Confirma este producto antes de leer otro.')}else msg('Escribe una cantidad válida.');q.select();return}
+    const total=sumar&&prev?prev.q+n:n;
+    /* corregido: se cambia a mano la cantidad de algo escaneado; la marca se mantiene */
+    const corr=prev&&(prev.ingreso==='Corregido'||(!sumar&&total!==prev.q&&prev.ingreso==='Escaneado'));
+    S.cnt[op.id]={sku:op.sku,nom:op.nom,tipo:op.tipo,code:op.code||prev?.code||'',ingreso:corr?'Corregido':!sumar&&prev&&total===prev.q?prev.ingreso:op.ingreso,q:total,t:ahora(),nota:op.tipo==='Desconocido'?nota.value.trim():''};
     last=op.id;msg('');guardar();cerrar();if(!stream)$('code').focus()};
-  q.onkeydown=nota.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();ok(true)}};
+  q.onkeydown=nota.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();ok(!(editando&&prev))}};
   const kids=[el('b',op.tipo==='Desconocido'?'Código desconocido':op.nom),
     el('div',[op.sku&&'SKU '+op.sku,op.est?.length&&'Estante '+op.est.join(', '),op.code&&'Código '+op.code].filter(Boolean).join(' · '),'m')];
   if(op.tipo==='Fuera de lista')kids.push(el('div','Fuera de lista','m'));
   if(prev)kids.push(el('div',`Ya contado: ${prev.q}`));
   kids.push(row(btn('−',()=>paso(-1)),q,btn('+',()=>paso(1))));
   if(op.tipo==='Desconocido')kids.push(nota);
-  kids.push(row(btn(prev?'Sumar':'Confirmar cantidad',()=>ok(true),'p'),...(prev?[btn('Reemplazar total',()=>ok(false))]:[])));
+  kids.push(editando&&prev?row(btn('Guardar cantidad',()=>ok(false),'p')):row(btn(prev?'Sumar':'Confirmar cantidad',()=>ok(true),'p'),...(prev?[btn('Reemplazar total',()=>ok(false))]:[])));
   kids.push(row(btn('Cancelar',cerrar),...(prev?[btn('Borrar conteo',()=>{if(confirm('¿Borrar el conteo de este producto?')){delete S.cnt[op.id];guardar();cerrar()}})]:[])));
   abrir(...kids);if(enfocar){q.focus();q.select()}}
 function procesar(code,ingreso,enfocar){code=code.trim();if(!code||pend)return;msg('');navigator.vibrate?.(60);
@@ -118,7 +122,7 @@ function procesar(code,ingreso,enfocar){code=code.trim();if(!code||pend)return;m
   if(r.length===1)return go(r[0].p,r[0].tipo);
   abrir(el('b','Este código tiene varios productos. Elige uno:'),...r.map(x=>row(btn(`${x.p.nom} · SKU ${x.p.sku}`,()=>go(x.p,x.tipo)))),row(btn('Cancelar',cerrar)))}
 function editar(id){const e=S.cnt[id],p=L.prod.get(id);
-  ficha({id,sku:e?e.sku:p.sku,nom:e?e.nom:p.nom,est:p?.est,tipo:e?e.tipo:'Contado',code:e?.code||'',ingreso:e?.ingreso||'Manual'},true)}
+  ficha({id,sku:e?e.sku:p.sku,nom:e?e.nom:p.nom,est:p?.est,tipo:e?e.tipo:'Contado',code:e?.code||'',ingreso:e?.ingreso||'Manual'},true,true)}
 function verLista(){const d=$('lista'),a=[...L.prod.values()].sort((x,y)=>(x.est[0]||'').localeCompare(y.est[0]||'','es',{numeric:true})||x.nom.localeCompare(y.nom,'es'));
   d.replaceChildren(...a.map(p=>{const e=S.cnt[p.id],c=el('div',null,'card item'),i=el('div');
     i.append(el('div',p.nom),el('div',`${p.est.join(', ')} · ${e?'Contado: '+e.q:'Sin contar'}`,'m'));
@@ -148,10 +152,20 @@ async function bucle(){const v=$('cam').querySelector('video');while(stream){
   if(!pend&&v.videoWidth){const w=v.videoWidth,h=v.videoHeight;cv.width=w*.84|0;cv.height=h*.3|0;cv.getContext('2d').drawImage(v,w*.08,h*.35,w*.84,h*.3,0,0,cv.width,cv.height);
     try{const c=await decodificar();if(!pend)lectura(c)}catch(e){}}
   await new Promise(r=>setTimeout(r,120))}}
-function apagar(){stream?.getTracks().forEach(t=>t.stop());stream=null;$('cam').hidden=true;$('btncam').textContent='Encender cámara'}
+function apagar(){stream?.getTracks().forEach(t=>t.stop());stream=null;$('cam').hidden=true;$('ctrl').hidden=true;$('btncam').textContent='Encender cámara'}
+/* zoom, linterna y enfoque: solo lo que el telefono declare */
+async function ajustar(o){try{await stream.getVideoTracks()[0].applyConstraints({advanced:[o]});return true}catch(e){return false}}
+function controles(){const t=stream.getVideoTracks()[0],cap=t.getCapabilities?.()||{},box=$('ctrl');box.replaceChildren();
+  if(cap.focusMode?.includes('continuous'))ajustar({focusMode:'continuous'});
+  if(cap.zoom&&cap.zoom.max>cap.zoom.min){const z=el('input'),lab=el('label');z.type='range';z.min=cap.zoom.min;z.max=cap.zoom.max;z.step=cap.zoom.step||0.1;
+    let v=t.getSettings().zoom||cap.zoom.min;try{v=+localStorage.getItem('lectorZoom')||v}catch(e){}
+    z.value=v;const pon=()=>{lab.textContent=`Zoom ${(+z.value).toFixed(1)}×`;ajustar({zoom:+z.value})};
+    z.oninput=()=>{pon();try{localStorage.setItem('lectorZoom',z.value)}catch(e){}};z.setAttribute('aria-label','Zoom');pon();box.append(lab,z)}
+  if(cap.torch){let on=false;const b=btn('Encender linterna',async()=>{if(await ajustar({torch:!on})){on=!on;b.textContent=on?'Apagar linterna':'Encender linterna'}else msg('No se pudo usar la linterna.')});box.append(row(b))}
+  if(!box.children.length)box.append(el('div','Este teléfono o navegador no permite zoom ni linterna.','m'));box.hidden=false}
 async function camara(){if(stream)return apagar();msg('');
-  try{await prepararDecoder();stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}}});
-    const v=$('cam').querySelector('video');v.srcObject=stream;$('cam').hidden=false;await v.play();$('btncam').textContent='Apagar cámara';bucle()}
+  try{await prepararDecoder();stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}});
+    const v=$('cam').querySelector('video');v.srcObject=stream;$('cam').hidden=false;await v.play();$('btncam').textContent='Apagar cámara';controles();bucle()}
   catch(e){apagar();msg('No se pudo abrir la cámara. Necesita una dirección HTTPS y tu permiso. Puedes usar el lector USB o escribir el código.')}}
 
 /* inicio */
